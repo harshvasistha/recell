@@ -1,3 +1,4 @@
+import { SellModelPhotoManager } from './SellModelPhotoManager';
 import React, { useState, useEffect } from 'react';
 import { CatalogProduct, BuyQuoteRequest, Order, RepairJob, PricingRules, ReturnRequest, WarrantyClaim } from '../types';
 import { Settings, ShoppingBag, Smartphone, Wrench, IndianRupee, ShieldCheck, Truck, Plus, Trash2, CheckCircle, Sliders, RefreshCw, UserCheck, Upload, Download, FileText, Info, HelpCircle, Cloud, Users, Radio } from 'lucide-react';
@@ -31,7 +32,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   returnRequests,
   warrantyClaims
 }) => {
-  const [activeTab, setActiveTab] = useState<'openbox_catalog' | 'refurb_catalog' | 'buys' | 'pricing' | 'orders' | 'repairs' | 'claims' | 'customers'>('openbox_catalog');
+  const [activeTab, setActiveTab] = useState<'openbox_catalog' | 'refurb_catalog' | 'buys' | 'pricing' | 'orders' | 'repairs' | 'claims' | 'customers' | 'sell_photos'>('openbox_catalog');
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -459,6 +460,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {[
             { id: 'openbox_catalog', label: `Open Box Catalog (${catalog.filter(c => c.conditionGrade === 'Open Box').length}/500)`, icon: ShoppingBag },
             { id: 'refurb_catalog', label: `Refurbished Catalog (${catalog.filter(c => c.conditionGrade !== 'Open Box').length}/500)`, icon: ShoppingBag },
+            { id: 'sell_photos', label: 'Sell Model Photos', icon: Smartphone },
             { id: 'buys', label: `Buy Requests (${buyRequests.length})`, icon: Smartphone },
             { id: 'pricing', label: 'Pricing Rules', icon: Sliders },
             { id: 'orders', label: `Orders (${orders.length})`, icon: Truck },
@@ -685,6 +687,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
 
       {/* TAB 2: BUY REQUESTS & PICKUPS */}
+      {activeTab === 'sell_photos' && <SellModelPhotoManager />}
       {activeTab === 'buys' && (
         <div className="bg-white border border-stone-200 rounded-3xl p-6 shadow-sm space-y-4">
           <h2 className="text-lg font-bold text-stone-900">Local Sell Requests (Pincode 250101 Radius)</h2>

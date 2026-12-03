@@ -68,14 +68,8 @@ const buildOtpMessage = (code: string) =>
 const ORDER_SMS_ENTITY_ID = '';
 const ORDER_SMS_TEMPLATE_ID = '';
 
-// The admin account used to authenticate via Firebase's native phone-auth
-// provider, which auto-populates request.auth.token.phone_number - that's
-// what firestore.rules' isAdmin() used to check. Custom tokens (minted by
-// verifyOtpCode below) never populate that reserved claim automatically, so
-// instead we stamp a plain `admin: true` developer claim onto the token
-// ourselves whenever this exact number signs in, and firestore.rules checks
-// that claim instead. Keep this in sync with firestore.rules' isAdmin().
-const ADMIN_PHONE_UID = '+919310552055';
+// Administrator privileges come exclusively from private/adminAccess.
+// Phone OTP tokens establish identity and do not carry admin privileges.
 
 // Preserve deployed endpoint names so migration does not delete functions unexpectedly.
 // Historical Razorpay orders remain readable; new Razorpay charges are disabled.
@@ -171,7 +165,7 @@ export const verifyOtpCode = onCall(
     // now that it signs in via a custom token instead of native phone auth.
     const customToken = await admin.auth().createCustomToken(
       uid,
-      uid === ADMIN_PHONE_UID ? { admin: true } : undefined
+      undefined
     );
     return { customToken };
   }

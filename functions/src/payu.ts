@@ -44,7 +44,7 @@ export const createPayuCheckout = onCall(options, async request => {
   const txnid = newTransactionId();
   const orderId = `ORD-${txnid}`;
   const now = new Date();
-  const order = { id: orderId, date: now.toISOString(), ...shipping, items, totalAmount,
+  const order = { ownerUid: request.auth.uid, id: orderId, date: now.toISOString(), ...shipping, items, totalAmount,
     paymentMethod: 'PayU', paymentStatus: 'Pending Token', orderStatus: 'Awaiting Payment',
     courierPartner: 'Delhivery Express', trackingNumber: '', trackingHistory: [],
     returnWindowExpiry: '', warrantyExpiry: '' };

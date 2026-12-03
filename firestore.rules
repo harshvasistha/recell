@@ -6,21 +6,32 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Admin-ness is checked directly against the Firebase Auth token, not
-    // against any client-writable data. request.auth.token.email is only
-    // ever populated after a real Firebase email/password sign-in.
-    // request.auth.token.admin is a custom claim stamped onto the token by
-    // the verifyOtpCode Cloud Function (Admin SDK) ONLY for the one known
-    // admin phone number, immediately after a real, freshly-verified SMS
-    // OTP confirmation - a client can never set this claim itself. Keep
-    // this in sync with ADMIN_PHONE_UID in functions/src/index.ts and the
-    // two admin identities configured in the app (see
-    // src/components/AuthModal.tsx).
     function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == 'admin@recell.in' ||
-        request.auth.token.admin == true
-      );
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/private/adminAccess) &&
+        get(/databases/$(database)/documents/private/adminAccess).data.uids is list &&
+        get(/databases/$(database)/documents/private/adminAccess).data.uids.size() > 0 &&
+        get(/databases/$(database)/documents/private/adminAccess).data.uids.size() <= 2 &&
+        request.auth.uid in get(/databases/$(database)/documents/private/adminAccess).data.uids;
+    }
+    function ownsRecord() {
+      return isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+    function ownsNewRecord() {
+      return isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+    }
+    match /private/adminAccess {
+      allow get: if isAdmin();
+      allow list, write: if false;
+    }
+    match /sell_model_images/{modelId} {
+      allow read: if true;
+      allow create, update: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['imageUrl']) &&
+        request.resource.data.imageUrl is string &&
+        request.resource.data.imageUrl.size() < 4096 &&
+        request.resource.data.imageUrl.matches('https://firebasestorage[.]googleapis[.]com/.*');
+      allow delete: if isAdmin();
     }
 
     // --- Product catalog (system/catalog doc) ---
@@ -30,43 +41,24 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // --- User profiles ---
-    // Doc IDs are the user's phone/email string (matching the app's
-    // existing key scheme), not the Firebase Auth uid, so ownership can't
-    // be checked via userId == request.auth.uid here. Any signed-in user
-    // may read/create/update a profile document; the protection that
-    // actually matters is the role lock below, which no client write can
-    // ever bypass regardless of which document it targets.
+    // Profile documents are keyed by the authenticated UID. Legacy phone/email
+    // documents are admin-only; never infer ownership from submitted form data.
     match /users/{userId} {
-      // A single-doc read (get) stays open to any signed-in user - the app
-      // relies on this to look up someone's own profile by phone/email key
-      // during login. A collection-wide read (list) is admin-only, so the
-      // Admin Dashboard's Customers tab can see every registered account
-      // without opening that up to every signed-in customer too.
-      allow get: if isSignedIn();
-      allow list: if isAdmin();
-      // A brand-new profile may only ever be created with role 'customer'.
-      // Admin status is never client-settable, at signup or afterwards.
-      allow create: if isSignedIn() && request.resource.data.role == 'customer';
-      // Anyone signed in may update non-role fields; only an admin may
-      // change a role field (and only via the Firebase console / Admin SDK
-      // in practice, since no client code path ever sends role).
-      allow update: if isAdmin() ||
-        (isSignedIn() && request.resource.data.role == resource.data.role);
-      allow delete: if isAdmin();
+      allow get: if isAdmin() || (isSignedIn() && userId == request.auth.uid);
+      allow list, delete: if isAdmin();
+      allow create: if isSignedIn() && userId == request.auth.uid &&
+        request.resource.data.uid == request.auth.uid && request.resource.data.role == 'customer';
+      allow update: if isAdmin() || (isSignedIn() && userId == request.auth.uid &&
+        request.resource.data.uid == resource.data.uid && request.resource.data.role == resource.data.role);
     }
 
-    // --- Orders ---
-    // Public read is intentional: the storefront's "Track My Order" flow
-    // looks orders up by phone number without requiring login. Writes are
-    // tightly scoped: a new order may only be created in a non-paid state;
-    // paymentStatus can only ever flip to 'Paid' via the Cloud Function
-    // (Admin SDK, which bypasses these rules), never by a client update.
     match /orders/{orderId} {
-      allow read: if true;
-      allow create: if isSignedIn() &&
+      allow read: if isAdmin() || ownsRecord();
+      allow create: if ownsNewRecord() &&
         request.resource.data.paymentStatus != 'Paid' &&
-        (request.resource.data.paymentMethod == 'Cash on Delivery' || (
+        ((request.resource.data.paymentMethod == 'Cash on Delivery' &&
+          request.resource.data.paymentStatus == 'Pending Token' &&
+          request.resource.data.orderStatus == 'Confirmed') || (
           request.resource.data.paymentMethod == 'UPI Canara Bank' &&
           request.resource.data.paymentStatus == 'Pending Token' &&
           request.resource.data.orderStatus == 'Awaiting Payment' &&
@@ -80,32 +72,32 @@ service cloud.firestore {
 
     // --- Sell / buyback requests ---
     match /sell_requests/{requestId} {
-      allow read: if true;
-      allow create: if isSignedIn();
+      allow read: if isAdmin() || ownsRecord();
+      allow create: if ownsNewRecord();
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 
     // --- Repair bookings ---
     match /repair_bookings/{bookingId} {
-      allow read: if true;
-      allow create: if isSignedIn();
+      allow read: if isAdmin() || ownsRecord();
+      allow create: if ownsNewRecord();
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 
     // --- Return requests (7-Day Return Policy) ---
     match /returns/{returnId} {
-      allow read: if true;
-      allow create: if isSignedIn();
+      allow read: if isAdmin() || ownsRecord();
+      allow create: if ownsNewRecord();
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 
     // --- Warranty claims (3-Month ReCell Warranty) ---
     match /warranty_claims/{claimId} {
-      allow read: if true;
-      allow create: if isSignedIn();
+      allow read: if isAdmin() || ownsRecord();
+      allow create: if ownsNewRecord();
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
