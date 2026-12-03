@@ -15,7 +15,7 @@ import {
   where,
   Timestamp
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 import { Order, BuyQuoteRequest, RepairJob, CatalogProduct, ReturnRequest, WarrantyClaim } from '../types';
 
 // Collection Names
@@ -44,13 +44,12 @@ export interface UserProfile {
 // 1. User Profile Management
 export async function saveUserProfile(user: UserProfile): Promise<void> {
   try {
-    // role is intentionally never written here - it must never be settable by client
-    // form data. Role changes only happen via ensureUserProfile (first-create default)
-    // or a direct edit by a trusted operator in the Firebase console / Admin SDK.
+    // Profile roles never authorize administrative access.
     const { role, ...safeFields } = user;
-    const userRef = doc(db, COLLECTIONS.USERS, user.phone || user.uid);
+    const userRef = doc(db, COLLECTIONS.USERS, auth.currentUser!.uid);
     await setDoc(userRef, {
       ...safeFields,
+      uid: auth.currentUser!.uid,
       updatedAt: new Date().toISOString()
     }, { merge: true });
     console.log('[Firestore] User profile saved:', user.phone);
@@ -66,13 +65,14 @@ export async function ensureUserProfile(
   docKey: string,
   data: Omit<UserProfile, 'role'>
 ): Promise<UserProfile> {
-  const userRef = doc(db, COLLECTIONS.USERS, docKey);
+  const userRef = doc(db, COLLECTIONS.USERS, auth.currentUser!.uid);
   const existing = await getDoc(userRef);
   if (existing.exists()) {
     return existing.data() as UserProfile;
   }
   const newProfile: UserProfile = {
     ...data,
+    uid: auth.currentUser!.uid,
     role: 'customer',
     createdAt: new Date().toISOString()
   };
@@ -82,7 +82,7 @@ export async function ensureUserProfile(
 
 export async function getUserProfile(phoneOrUid: string): Promise<UserProfile | null> {
   try {
-    const userRef = doc(db, COLLECTIONS.USERS, phoneOrUid);
+    const userRef = doc(db, COLLECTIONS.USERS, auth.currentUser!.uid);
     const snap = await getDoc(userRef);
     if (snap.exists()) {
       return snap.data() as UserProfile;
@@ -119,6 +119,7 @@ export async function saveOrderToDB(order: Order): Promise<boolean> {
     const orderRef = doc(db, COLLECTIONS.ORDERS, order.id);
     await setDoc(orderRef, {
       ...order,
+      ownerUid: (order as typeof order & {ownerUid?: string}).ownerUid || auth.currentUser!.uid,
       createdAt: new Date().toISOString(),
       timestamp: serverTimestamp()
     });
@@ -145,9 +146,10 @@ export async function saveOrderToDB(order: Order): Promise<boolean> {
   }
 }
 
-export async function fetchOrdersFromDB(): Promise<Order[]> {
+export async function fetchOrdersFromDB(adminView = false): Promise<Order[]> {
   try {
-    const q = query(collection(db, COLLECTIONS.ORDERS), limit(50));
+    if (!auth.currentUser) return [];
+    const q = query(collection(db, COLLECTIONS.ORDERS), ...(adminView ? [] : [where('ownerUid', '==', auth.currentUser.uid)]), limit(50));
     const snap = await getDocs(q);
     const orders: Order[] = [];
     snap.forEach((d) => {
@@ -175,6 +177,7 @@ export async function saveSellRequestToDB(sellReq: BuyQuoteRequest): Promise<boo
     const reqRef = doc(db, COLLECTIONS.SELL_REQUESTS, sellReq.id);
     await setDoc(reqRef, {
       ...sellReq,
+      ownerUid: (sellReq as typeof sellReq & {ownerUid?: string}).ownerUid || auth.currentUser!.uid,
       createdAt: new Date().toISOString(),
       timestamp: serverTimestamp()
     });
@@ -186,9 +189,10 @@ export async function saveSellRequestToDB(sellReq: BuyQuoteRequest): Promise<boo
   }
 }
 
-export async function fetchSellRequestsFromDB(): Promise<BuyQuoteRequest[]> {
+export async function fetchSellRequestsFromDB(adminView = false): Promise<BuyQuoteRequest[]> {
   try {
-    const q = query(collection(db, COLLECTIONS.SELL_REQUESTS), limit(50));
+    if (!auth.currentUser) return [];
+    const q = query(collection(db, COLLECTIONS.SELL_REQUESTS), ...(adminView ? [] : [where('ownerUid', '==', auth.currentUser.uid)]), limit(50));
     const snap = await getDocs(q);
     const requests: BuyQuoteRequest[] = [];
     snap.forEach((d) => {
@@ -207,6 +211,7 @@ export async function saveRepairBookingToDB(repair: RepairJob): Promise<boolean>
     const ref = doc(db, COLLECTIONS.REPAIR_BOOKINGS, repair.id);
     await setDoc(ref, {
       ...repair,
+      ownerUid: (repair as typeof repair & {ownerUid?: string}).ownerUid || auth.currentUser!.uid,
       createdAt: new Date().toISOString(),
       timestamp: serverTimestamp()
     });
@@ -218,9 +223,10 @@ export async function saveRepairBookingToDB(repair: RepairJob): Promise<boolean>
   }
 }
 
-export async function fetchRepairBookingsFromDB(): Promise<RepairJob[]> {
+export async function fetchRepairBookingsFromDB(adminView = false): Promise<RepairJob[]> {
   try {
-    const q = query(collection(db, COLLECTIONS.REPAIR_BOOKINGS), limit(50));
+    if (!auth.currentUser) return [];
+    const q = query(collection(db, COLLECTIONS.REPAIR_BOOKINGS), ...(adminView ? [] : [where('ownerUid', '==', auth.currentUser.uid)]), limit(50));
     const snap = await getDocs(q);
     const bookings: RepairJob[] = [];
     snap.forEach((d) => {
@@ -239,6 +245,7 @@ export async function saveReturnRequestToDB(req: ReturnRequest): Promise<boolean
     const ref = doc(db, COLLECTIONS.RETURNS, req.id);
     await setDoc(ref, {
       ...req,
+      ownerUid: (req as typeof req & {ownerUid?: string}).ownerUid || auth.currentUser!.uid,
       createdAt: new Date().toISOString(),
       timestamp: serverTimestamp()
     });
@@ -250,9 +257,10 @@ export async function saveReturnRequestToDB(req: ReturnRequest): Promise<boolean
   }
 }
 
-export async function fetchReturnRequestsFromDB(): Promise<ReturnRequest[]> {
+export async function fetchReturnRequestsFromDB(adminView = false): Promise<ReturnRequest[]> {
   try {
-    const q = query(collection(db, COLLECTIONS.RETURNS), limit(50));
+    if (!auth.currentUser) return [];
+    const q = query(collection(db, COLLECTIONS.RETURNS), ...(adminView ? [] : [where('ownerUid', '==', auth.currentUser.uid)]), limit(50));
     const snap = await getDocs(q);
     const requests: ReturnRequest[] = [];
     snap.forEach((d) => {
@@ -271,6 +279,7 @@ export async function saveWarrantyClaimToDB(claim: WarrantyClaim): Promise<boole
     const ref = doc(db, COLLECTIONS.WARRANTY_CLAIMS, claim.id);
     await setDoc(ref, {
       ...claim,
+      ownerUid: (claim as typeof claim & {ownerUid?: string}).ownerUid || auth.currentUser!.uid,
       createdAt: new Date().toISOString(),
       timestamp: serverTimestamp()
     });
@@ -282,9 +291,10 @@ export async function saveWarrantyClaimToDB(claim: WarrantyClaim): Promise<boole
   }
 }
 
-export async function fetchWarrantyClaimsFromDB(): Promise<WarrantyClaim[]> {
+export async function fetchWarrantyClaimsFromDB(adminView = false): Promise<WarrantyClaim[]> {
   try {
-    const q = query(collection(db, COLLECTIONS.WARRANTY_CLAIMS), limit(50));
+    if (!auth.currentUser) return [];
+    const q = query(collection(db, COLLECTIONS.WARRANTY_CLAIMS), ...(adminView ? [] : [where('ownerUid', '==', auth.currentUser.uid)]), limit(50));
     const snap = await getDocs(q);
     const claims: WarrantyClaim[] = [];
     snap.forEach((d) => {

@@ -1,15 +1,13 @@
+import { useAdminAccess } from './lib/adminAccess';
+import { signOut } from 'firebase/auth';
+import { auth } from './lib/firebase';
+import { useSellModelPhotos } from './lib/sellModelPhotos';
 import { PayuReturn } from './components/PayuReturn';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { parseRouteFromLocation, syncUrlWithRoute, buildRouteUrl } from './utils/routing';
 import {
-  SEED_DEVICE_MODELS,
-  DEFAULT_PRICING_RULES,
-  SEED_BUY_REQUESTS,
-  SEED_ORDERS,
-  SEED_REPAIR_JOBS,
-  SEED_RETURN_REQUESTS,
-  SEED_WARRANTY_CLAIMS
+  DEFAULT_PRICING_RULES
 } from './data/initialData';
 import {
   CatalogProduct,
@@ -41,6 +39,7 @@ import { AuthModal } from './components/AuthModal';
 import { ProfilePage } from './components/Pages/ProfilePage';
 import {
   saveSellRequestToDB,
+  getUserProfile,
   fetchCatalogFromDB,
   saveCatalogToDB,
   watchCatalog,
@@ -72,12 +71,19 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState<string>(initialRoute.searchQuery || '');
   const [currentProductId, setCurrentProductId] = useState<string | undefined>(initialRoute.productId);
 
+  const access = useAdminAccess();
+  const sellModels = useSellModelPhotos();
   // User & Auth State
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
-  const [user, setUser] = useState<{ name: string; phone: string; role: string; email?: string; pincode?: string } | null>(() => {
-    const stored = localStorage.getItem('recellUser');
-    return stored ? JSON.parse(stored) : null;
-  });
+  const [profileUser, setUser] = useState<{ uid?: string; name: string; phone: string; role: string; email?: string; pincode?: string } | null>(null);
+  const currentProfile = profileUser?.uid === access.user?.uid ? profileUser : null;
+  const user = access.user ? {
+    name: currentProfile?.name || access.user.displayName || 'Customer',
+    phone: currentProfile?.phone || access.user.phoneNumber || '',
+    email: access.user.email || currentProfile?.email,
+    pincode: currentProfile?.pincode,
+    role: access.admin ? 'admin' : 'customer'
+  } : null;
 
   useEffect(() => {
     if (user) {
@@ -86,6 +92,17 @@ export default function App() {
       localStorage.removeItem('recellUser');
     }
   }, [user]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setUser(null);
+    if (access.user) {
+      getUserProfile(access.user.uid).then(profile => {
+        if (!cancelled && profile) setUser(profile);
+      });
+    }
+    return () => { cancelled = true; };
+  }, [access.user?.uid]);
 
   // Completes the email-link (passwordless) sign-in flow: clicking the link
   // Firebase emailed reloads the app on whatever page the user originally
@@ -120,6 +137,7 @@ export default function App() {
         pincode: pending?.pincode?.trim() || '250101'
       });
       setUser({
+        uid: auth.currentUser?.uid,
         name: profile.name,
         phone: profile.phone,
         role: profile.role,
@@ -259,29 +277,25 @@ export default function App() {
   };
   const availableCatalog = catalogLoaded ? catalog.filter(product => product.inStock && product.stockCount > 0) : [];
 
-  const [buyRequests, setBuyRequests] = useState<BuyQuoteRequest[]>(SEED_BUY_REQUESTS);
-  const [orders, setOrders] = useState<Order[]>(SEED_ORDERS);
-  const [repairJobs, setRepairJobs] = useState<RepairJob[]>(SEED_REPAIR_JOBS);
+  const [buyRequests, setBuyRequests] = useState<BuyQuoteRequest[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [repairJobs, setRepairJobs] = useState<RepairJob[]>([]);
   const [pricingRules, setPricingRules] = useState<PricingRules>(DEFAULT_PRICING_RULES);
-  const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>(SEED_RETURN_REQUESTS);
-  const [warrantyClaims, setWarrantyClaims] = useState<WarrantyClaim[]>(SEED_WARRANTY_CLAIMS);
+  const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([]);
+  const [warrantyClaims, setWarrantyClaims] = useState<WarrantyClaim[]>([]);
 
-  // Real customer activity (orders, sell requests, repair bookings, returns,
-  // warranty claims) is already WRITTEN to Firestore the moment it happens
-  // (see the handlers below) - but until now nothing ever read it back, so
-  // the Admin Dashboard only ever showed the static demo seed data and the
-  // client had no visibility into real activity on the site. Seed data
-  // stays as the fallback shown before this resolves / if a collection is
-  // genuinely still empty; a non-empty Firestore result replaces it.
   useEffect(() => {
     let cancelled = false;
-    fetchOrdersFromDB().then(fetched => { if (!cancelled && fetched.length > 0) setOrders(fetched); });
-    fetchSellRequestsFromDB().then(fetched => { if (!cancelled && fetched.length > 0) setBuyRequests(fetched); });
-    fetchRepairBookingsFromDB().then(fetched => { if (!cancelled && fetched.length > 0) setRepairJobs(fetched); });
-    fetchReturnRequestsFromDB().then(fetched => { if (!cancelled && fetched.length > 0) setReturnRequests(fetched); });
-    fetchWarrantyClaimsFromDB().then(fetched => { if (!cancelled && fetched.length > 0) setWarrantyClaims(fetched); });
+    setOrders([]); setBuyRequests([]); setRepairJobs([]); setReturnRequests([]); setWarrantyClaims([]);
+    if (access.ready && access.user) {
+      fetchOrdersFromDB(access.admin).then(data => { if (!cancelled) setOrders(data); });
+      fetchSellRequestsFromDB(access.admin).then(data => { if (!cancelled) setBuyRequests(data); });
+      fetchRepairBookingsFromDB(access.admin).then(data => { if (!cancelled) setRepairJobs(data); });
+      fetchReturnRequestsFromDB(access.admin).then(data => { if (!cancelled) setReturnRequests(data); });
+      fetchWarrantyClaimsFromDB(access.admin).then(data => { if (!cancelled) setWarrantyClaims(data); });
+    }
     return () => { cancelled = true; };
-  }, []);
+  }, [access.ready, access.user?.uid, access.admin]);
 
   // Live "active visitors" heartbeat - one lightweight write roughly every
   // 45s per open tab, keyed by a sessionId persisted in sessionStorage so
@@ -500,7 +514,7 @@ export default function App() {
 
       {currentTab === 'sell' && (
         <SellPhoneWizard
-          deviceModels={SEED_DEVICE_MODELS}
+          deviceModels={sellModels}
           pricingRules={pricingRules}
           onSubmitBuyRequest={handleNewBuyRequest}
           onNavigateToAgent={() => setCurrentTab('agent')}
@@ -553,7 +567,7 @@ export default function App() {
 
       {currentTab === 'contact' && <ContactUs />}
 
-      {currentTab === 'agent' && (
+      {currentTab === 'agent' && access.ready && access.admin && (
         <AgentFieldView
           buyRequests={buyRequests}
           onUpdateBuyRequest={handleUpdateBuyRequest}
@@ -613,7 +627,13 @@ export default function App() {
         );
       })()}
 
-      {currentTab === 'admin' && (
+      {(currentTab === 'admin' || currentTab === 'agent') && (!access.ready || !access.admin) && (
+        <section className="max-w-xl mx-auto my-12 bg-white rounded-2xl p-8 text-center" role="status">
+          <h1 className="text-2xl font-bold">{!access.ready ? 'Checking access…' : 'Restricted administrator access'}</h1>
+          {access.ready && <><p className="my-4">Only the two approved accounts can access this panel.</p><button className="bg-orange-600 text-white rounded-xl px-5 py-3" onClick={() => { if (access.user) void signOut(auth); setIsAuthOpen(true); }}>Sign in with an approved account</button></>}
+        </section>
+      )}
+      {currentTab === 'admin' && access.ready && access.admin && (
         <AdminDashboard
           catalog={catalog}
           setCatalog={updateCatalog}
@@ -632,6 +652,7 @@ export default function App() {
         <ProfilePage
           user={user}
           onSignOut={() => {
+            void signOut(auth);
             setUser(null);
             setCurrentTab('landing');
           }}
@@ -873,11 +894,11 @@ export default function App() {
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
         onSuccess={(userData) => {
-          setUser(userData);
+          setUser({...userData, uid: auth.currentUser?.uid});
           setIsAuthOpen(false);
         }}
         user={user}
-        onSignOut={() => setUser(null)}
+        onSignOut={() => { void signOut(auth); setUser(null); }}
         onNavigateToTrack={() => window.open(buildRouteUrl('profile'), '_blank')}
       />
 
