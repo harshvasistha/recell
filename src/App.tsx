@@ -202,17 +202,12 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [currentTab, searchQuery, isLegalOpen, legalTab, currentProductId]);
 
-  // The profile page needs a signed-in user (it's opened in a fresh new tab,
-  // which has no in-memory state of its own yet - only whatever localStorage/
-  // Firebase Auth persistence already restored by the time this runs). If
-  // someone reaches /profile without a session, send them home and prompt
-  // login instead of rendering a page with nothing to show.
+  // Wait for Firebase to restore its session before deciding this route needs login.
   useEffect(() => {
-    if (currentTab === 'profile' && !user) {
-      setCurrentTab('landing');
+    if (currentTab === 'profile' && access.ready && !access.user) {
       setIsAuthOpen(true);
     }
-  }, [currentTab, user]);
+  }, [currentTab, access.ready, access.user?.uid]);
 
   // Listen to hash and popstate changes (e.g. browser Back/Forward or new tab navigation)
   useEffect(() => {
@@ -549,7 +544,7 @@ export default function App() {
           onSubmitReturn={handleNewReturn}
           onSubmitWarranty={handleNewWarranty}
           user={user}
-          onOpenProfile={() => window.open(buildRouteUrl('profile'), '_blank')}
+          onOpenProfile={() => { setIsAuthOpen(false); setCurrentTab('profile'); }}
         />
       )}
 
@@ -630,7 +625,7 @@ export default function App() {
       {(currentTab === 'admin' || currentTab === 'agent') && (!access.ready || !access.admin) && (
         <section className="max-w-xl mx-auto my-12 bg-white rounded-2xl p-8 text-center" role="status">
           <h1 className="text-2xl font-bold">{!access.ready ? 'Checking access…' : 'Restricted administrator access'}</h1>
-          {access.ready && <><p className="my-4">Only the two approved accounts can access this panel.</p><button className="bg-orange-600 text-white rounded-xl px-5 py-3" onClick={() => { if (access.user) void signOut(auth); setIsAuthOpen(true); }}>Sign in with an approved account</button></>}
+          {access.ready && <><p className="my-4">Only the two approved accounts can access this panel.</p>{access.user && <div className="my-4 text-sm text-stone-600"><p>Current sign-in: {access.user.email || access.user.phoneNumber || 'Phone OTP account'}</p><p className="break-all mt-2">Firebase UID: {access.user.uid}</p><p className="mt-2">Use the same sign-in account whose UID is approved in Firebase. Phone OTP and email sign-in can use different accounts. Adding a profile email does not change administrator permissions.</p></div>}<button className="bg-orange-600 text-white rounded-xl px-5 py-3" onClick={async () => { await signOut(auth); setUser(null); setIsAuthOpen(true); }}>Sign in with an approved account</button></>}
         </section>
       )}
       {currentTab === 'admin' && access.ready && access.admin && (
@@ -648,6 +643,7 @@ export default function App() {
         />
       )}
 
+      {currentTab === 'profile' && !user && <section className="max-w-xl mx-auto my-12 bg-white rounded-2xl p-8 text-center" role="status"><h1 className="text-2xl font-bold">{access.ready ? 'Sign in to view your profile' : 'Restoring your session…'}</h1></section>}
       {currentTab === 'profile' && user && (
         <ProfilePage
           user={user}
@@ -741,7 +737,7 @@ export default function App() {
               onOpenLegal={openLegalModal}
               onOpenBrand={handleSelectBrand}
               onOpenAuth={() => setIsAuthOpen(true)}
-              onOpenProfile={() => window.open(buildRouteUrl('profile'), '_blank')}
+              onOpenProfile={() => { setIsAuthOpen(false); setCurrentTab('profile'); }}
               user={user}
             />
             {renderMainContent()}
@@ -761,7 +757,7 @@ export default function App() {
               onOpenLegal={openLegalModal}
               onOpenBrand={handleSelectBrand}
               onOpenAuth={() => setIsAuthOpen(true)}
-              onOpenProfile={() => window.open(buildRouteUrl('profile'), '_blank')}
+              onOpenProfile={() => { setIsAuthOpen(false); setCurrentTab('profile'); }}
               user={user}
             />
             {renderMainContent()}
@@ -899,7 +895,7 @@ export default function App() {
         }}
         user={user}
         onSignOut={() => { void signOut(auth); setUser(null); }}
-        onNavigateToTrack={() => window.open(buildRouteUrl('profile'), '_blank')}
+        onNavigateToTrack={() => { setIsAuthOpen(false); setCurrentTab('profile'); }}
       />
 
       {/* Cart Drawer */}
@@ -973,7 +969,7 @@ export default function App() {
         openCart={() => setIsCartOpen(true)}
         onOpenMegaMenu={() => setIsMegaMenuOpen(true)}
         onOpenAuth={() => setIsAuthOpen(true)}
-        onOpenProfile={() => window.open(buildRouteUrl('profile'), '_blank')}
+        onOpenProfile={() => { setIsAuthOpen(false); setCurrentTab('profile'); }}
         user={user}
       />
 
