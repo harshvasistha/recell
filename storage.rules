@@ -13,6 +13,11 @@ service firebase.storage {
         request.resource.contentType == 'image/jpeg';
       allow update, delete: if isAdmin();
     }
+    match /profile-photos/{uid}/{filename} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid &&
+        request.resource.size < 5 * 1024 * 1024 && request.resource.contentType == 'image/jpeg';
+    }
     match /{path=**} { allow read, write: if false; }
   }
 }

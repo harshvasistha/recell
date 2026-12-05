@@ -48,6 +48,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   
   const [otpInput, setOtpInput] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [emailPasswordMode, setEmailPasswordMode] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -61,6 +62,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setPincode('');
     setOtpInput('');
     setAdminPassword('');
+    setEmailPasswordMode(false);
     setStep('form');
     setErrorMsg('');
     setSuccessMsg('');
@@ -68,6 +70,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const isAdminEmail = authMethod === 'email' && email.trim().toLowerCase() === ADMIN_EMAIL;
+  const usesPassword = authMethod === 'email' && (isAdminEmail || (mode === 'signin' && emailPasswordMode));
 
   const handleSendOtpStep = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,8 +93,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setErrorMsg('Please enter a valid email address.');
         return;
       }
-      if (isAdminEmail && !adminPassword) {
-        setErrorMsg('Please enter the admin password.');
+      if (usesPassword && !adminPassword) {
+        setErrorMsg('Please enter your password.');
         return;
       }
     }
@@ -113,13 +116,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
 
-      if (isAdminEmail) {
-        // admin@recell.in isn't a real inbox, so it's excluded from the
-        // passwordless email-link flow and kept on classic email+password
-        // auth instead - the account already exists in Firebase Auth with a
-        // password from before the OTP change.
-        await signInWithEmailAndPassword(auth, ADMIN_EMAIL, adminPassword);
-        await finishLoginForEmail(ADMIN_EMAIL, { isNewSignup: false });
+      if (usesPassword) {
+        // Password sign-in is available for any account that has set a password.
+        await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), adminPassword);
+        await finishLoginForEmail(email.trim().toLowerCase(), { isNewSignup: false });
         return;
       }
 
@@ -247,7 +247,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         : 'Email sign-in link is not enabled yet on this account. Please contact support.';
     }
     if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
-      return 'Incorrect admin password.';
+      return 'Incorrect email or password.';
     }
     if (code === 'auth/user-not-found') {
       return 'Admin account not found. Contact support.';
@@ -545,9 +545,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           />
                         </div>
                       </div>
-                      {isAdminEmail && (
+                      {authMethod === 'email' && mode === 'signin' && !isAdminEmail && <button type="button" className="text-xs font-semibold text-orange-800 underline" onClick={() => { setEmailPasswordMode(v => !v); setAdminPassword(''); setErrorMsg(''); }}>{emailPasswordMode ? 'Use an email sign-in link instead' : 'Sign in with email and password'}</button>}
+                      {usesPassword && (
                         <div>
-                          <label className="text-xs font-bold text-stone-700 block mb-1">Admin Password</label>
+                          <label className="text-xs font-bold text-stone-700 block mb-1">Password</label>
                           <div className="relative">
                             <Lock className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                             <input
@@ -559,7 +560,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             />
                           </div>
                           <p className="text-[10px] text-stone-400 mt-1">
-                            admin@recell.in isn't a real inbox, so this account signs in with a password instead of an email link.
+                            Use the password you set in account settings.
                           </p>
                         </div>
                       )}
@@ -578,7 +579,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <span>{mode === 'signup' ? 'Get OTP & Activate Account' : 'Get OTP & Sign In'}</span>
                         <ArrowRight className="w-4 h-4" />
                       </>
-                    ) : isAdminEmail ? (
+                    ) : usesPassword ? (
                       <>
                         <span>Sign In as Admin</span>
                         <ArrowRight className="w-4 h-4" />

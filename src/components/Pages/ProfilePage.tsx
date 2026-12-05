@@ -1,3 +1,5 @@
+import { ProfileSettings } from '../ProfileSettings';
+import type { UserProfile } from '../../lib/dbService';
 import React, { useEffect, useState } from 'react';
 import { Order } from '../../types';
 import { fetchOrdersFromDB } from '../../lib/dbService';
@@ -8,26 +10,10 @@ import {
 } from 'lucide-react';
 
 interface ProfilePageProps {
-  user: { name: string; phone: string; role: string; email?: string; pincode?: string };
+  user: { name: string; phone: string; role: string; email?: string; pincode?: string; address?: string; photoURL?: string };
+  onProfileSaved: (profile: UserProfile) => void;
   onSignOut: () => void;
   onBackHome: () => void;
-}
-
-// Order documents store whatever the customer typed into the checkout form
-// at the time (customerPhone/customerEmail), which doesn't always exactly
-// match the normalized phone stored on the account profile (e.g. "+91
-// 93105 52055" on the account vs "9310552055" typed at checkout). Comparing
-// the last 10 digits (and case-insensitive email) is a deliberately forgiving
-// match so a customer's real order history still shows up despite that.
-function last10Digits(phone: string): string {
-  return phone.replace(/\D/g, '').slice(-10);
-}
-
-function matchesUser(order: Order, user: { phone: string; email?: string }): boolean {
-  const phoneMatch = !!user.phone && last10Digits(order.customerPhone) === last10Digits(user.phone);
-  const emailMatch = !!user.email && !!order.customerEmail &&
-    order.customerEmail.trim().toLowerCase() === user.email.trim().toLowerCase();
-  return phoneMatch || emailMatch;
 }
 
 const STATUS_STYLES: Record<Order['orderStatus'], string> = {
@@ -40,7 +26,7 @@ const STATUS_STYLES: Record<Order['orderStatus'], string> = {
   'Returned': 'bg-rose-50 text-rose-700 border-rose-100'
 };
 
-export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onSignOut, onBackHome }) => {
+export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onSignOut, onBackHome, onProfileSaved }) => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -51,19 +37,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onSignOut, onBac
     (async () => {
       setIsLoading(true);
       setLoadError(false);
-      // Reads the most recent 50 store-wide orders and filters to this
-      // customer's - fine at current order volume, but if the store
-      // outgrows that, this should become a real indexed
-      // where(customerPhone == ...) Firestore query instead.
-      const all = await fetchOrdersFromDB();
-      if (cancelled) return;
-      const mine = all
-        .filter(o => matchesUser(o, user))
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-      setOrders(mine);
-      if (all.length === 0) setLoadError(true);
-      setIsLoading(false);
-      if (mine.length > 0) setExpandedOrderId(mine[0].id);
+      try {
+        // Firestore scopes this query to the authenticated UID. Contact details
+        // are editable and must never determine which orders belong to a user.
+        const mine = (await fetchOrdersFromDB(false, true))
+          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        if (cancelled) return;
+        setOrders(mine);
+        if (mine.length > 0) setExpandedOrderId(mine[0].id);
+      } catch { if (!cancelled) setLoadError(true); }
+      finally { if (!cancelled) setIsLoading(false); }
     })();
     return () => { cancelled = true; };
   }, [user.phone, user.email]);
@@ -108,7 +91,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onSignOut, onBac
           <div className="bg-gradient-to-r from-[#C2410C] to-orange-700 p-6 sm:p-8 text-white relative">
             <div className="flex flex-col sm:flex-row sm:items-center gap-5">
               <div className="w-16 h-16 rounded-2xl bg-white text-[#C2410C] font-black text-3xl flex items-center justify-center shadow-lg shrink-0">
-                {user.name.charAt(0).toUpperCase()}
+                {user.photoURL ? <img src={user.photoURL} alt="Your profile" className="w-full h-full rounded-2xl object-cover" referrerPolicy="no-referrer" /> : user.name.charAt(0).toUpperCase()}
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -158,6 +141,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onSignOut, onBac
             </div>
           </div>
         </div>
+
+        <ProfileSettings user={user} onSaved={onProfileSaved} />
 
         {/* Stats row */}
         <div className="grid grid-cols-3 gap-3 sm:gap-4">
