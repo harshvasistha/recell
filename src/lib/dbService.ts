@@ -38,6 +38,7 @@ export interface UserProfile {
   address?: string;
   pincode?: string;
   role: 'customer' | 'admin';
+  photoURL?: string;
   createdAt?: string;
 }
 
@@ -146,7 +147,7 @@ export async function saveOrderToDB(order: Order): Promise<boolean> {
   }
 }
 
-export async function fetchOrdersFromDB(adminView = false): Promise<Order[]> {
+export async function fetchOrdersFromDB(adminView = false, throwOnError = false): Promise<Order[]> {
   try {
     if (!auth.currentUser) return [];
     const q = query(collection(db, COLLECTIONS.ORDERS), ...(adminView ? [] : [where('ownerUid', '==', auth.currentUser.uid)]), limit(50));
@@ -158,6 +159,7 @@ export async function fetchOrdersFromDB(adminView = false): Promise<Order[]> {
     return orders;
   } catch (err) {
     console.warn('[Firestore] Error fetching orders:', err);
+    if (throwOnError) throw err;
     return [];
   }
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { doc, getDoc, getDocs, collection, setDoc, updateDoc, query, where } from 'firebase/firestore';
-import { ref, uploadBytes } from 'firebase/storage';
+import { ref, uploadBytes, getMetadata, deleteObject } from 'firebase/storage';
 const env = await initializeTestEnvironment({projectId: 'demo-recell-admin', firestore: {rules: readFileSync('firestore.rules', 'utf8')}, storage: {rules: readFileSync('storage.rules', 'utf8')}});
 let checks = 0;
 const yes = async p => { await assertSucceeds(p); checks++; };
@@ -58,6 +58,20 @@ try {
   await yes(getDoc(doc(anon.firestore(),'system/catalog')));
   await yes(getDoc(doc(anon.firestore(),'sell_model_images/model')));
   await no(uploadBytes(ref(owner.storage(),'sell-models/model/script.jpg'),new Uint8Array([1]),{contentType:'text/html'}));
+  // Profile updates and photo storage never grant privileges or cross accounts.
+  await yes(updateDoc(doc(alice.firestore(),'users/alice'),{name:'Updated',email:'owner@example.test',pincode:'250101',address:'Example address'}));
+  await no(getDoc(doc(alice.firestore(),'private/adminAccess')));
+  await no(setDoc(doc(alice.firestore(),'system/catalog'),{products:[]}));
+  const photo='profile-photos/alice/avatar.jpg';
+  await no(uploadBytes(ref(anon.storage(),photo),new Uint8Array([1]),{contentType:'image/jpeg'}));
+  await no(uploadBytes(ref(bob.storage(),photo),new Uint8Array([1]),{contentType:'image/jpeg'}));
+  await yes(uploadBytes(ref(alice.storage(),photo),new Uint8Array([1]),{contentType:'image/jpeg'}));
+  await yes(getMetadata(ref(alice.storage(),photo)));
+  await no(getMetadata(ref(bob.storage(),photo)));
+  await no(deleteObject(ref(bob.storage(),photo)));
+  await no(uploadBytes(ref(alice.storage(),'profile-photos/alice/bad.jpg'),new Uint8Array([1]),{contentType:'text/html'}));
+  await no(uploadBytes(ref(alice.storage(),'profile-photos/alice/large.jpg'),new Uint8Array(5*1024*1024),{contentType:'image/jpeg'}));
+  await yes(deleteObject(ref(alice.storage(),photo)));
   await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(),'private/adminAccess'),{uids:['owner','client','third']}));
   await no(getDocs(collection(owner.firestore(),'orders')));
   await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(),'private/adminAccess'),{uids:['client']}));

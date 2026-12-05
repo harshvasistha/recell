@@ -23,6 +23,9 @@
     },
     "ui": {
       "enabled": false
+    },
+    "auth": {
+      "port": 9099
     }
   }
 }

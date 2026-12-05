@@ -75,12 +75,14 @@ export default function App() {
   const sellModels = useSellModelPhotos();
   // User & Auth State
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
-  const [profileUser, setUser] = useState<{ uid?: string; name: string; phone: string; role: string; email?: string; pincode?: string } | null>(null);
+  const [profileUser, setUser] = useState<{ uid?: string; name: string; phone: string; role: string; email?: string; pincode?: string; address?: string; photoURL?: string } | null>(null);
   const currentProfile = profileUser?.uid === access.user?.uid ? profileUser : null;
   const user = access.user ? {
     name: currentProfile?.name || access.user.displayName || 'Customer',
     phone: currentProfile?.phone || access.user.phoneNumber || '',
-    email: access.user.email || currentProfile?.email,
+    email: currentProfile?.email || access.user.email || undefined,
+    address: currentProfile?.address,
+    photoURL: currentProfile?.photoURL,
     pincode: currentProfile?.pincode,
     role: access.admin ? 'admin' : 'customer'
   } : null;
@@ -142,7 +144,9 @@ export default function App() {
         phone: profile.phone,
         role: profile.role,
         email: profile.email,
-        pincode: profile.pincode
+        pincode: profile.pincode,
+        address: profile.address,
+        photoURL: profile.photoURL
       });
       clearPendingEmailAuth();
       setPendingEmailConfirm(false);
@@ -166,6 +170,8 @@ export default function App() {
   };
 
   useEffect(() => {
+    // Profile linking must preserve the current UID, not sign into another account.
+    if (new URLSearchParams(window.location.search).get('linkAccountEmail') === '1') return;
     if (!isEmailSignInLink(window.location.href)) return;
 
     const pending = getPendingEmailAuth();
@@ -646,7 +652,9 @@ export default function App() {
       {currentTab === 'profile' && !user && <section className="max-w-xl mx-auto my-12 bg-white rounded-2xl p-8 text-center" role="status"><h1 className="text-2xl font-bold">{access.ready ? 'Sign in to view your profile' : 'Restoring your session…'}</h1></section>}
       {currentTab === 'profile' && user && (
         <ProfilePage
+          key={access.user?.uid}
           user={user}
+          onProfileSaved={profile => { if (auth.currentUser?.uid === profile.uid) setUser(profile); }}
           onSignOut={() => {
             void signOut(auth);
             setUser(null);
@@ -890,7 +898,11 @@ export default function App() {
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
         onSuccess={(userData) => {
-          setUser({...userData, uid: auth.currentUser?.uid});
+          const uid = auth.currentUser?.uid;
+          setUser({...userData, uid});
+          if (uid) void getUserProfile(uid).then(profile => {
+            if (profile && auth.currentUser?.uid === uid) setUser(profile);
+          });
           setIsAuthOpen(false);
         }}
         user={user}

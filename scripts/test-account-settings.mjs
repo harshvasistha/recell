@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import admin from '../functions/node_modules/firebase-admin/lib/index.js';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { getAuth, connectAuthEmulator, signInWithCustomToken, EmailAuthProvider, sendSignInLinkToEmail, linkWithCredential, verifyBeforeUpdateEmail, applyActionCode, updatePassword, signOut, signInWithEmailAndPassword, reload } from 'firebase/auth';
+const projectId='demo-recell-admin';
+const key=generateKeyPairSync('rsa',{modulusLength:2048,privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}}).privateKey;
+const trusted=admin.initializeApp({projectId,credential:admin.credential.cert({projectId,clientEmail:`test@${projectId}.iam.gserviceaccount.com`,privateKey:key})},'profile-test');
+const app=initializeApp({projectId,apiKey:'fake-api-key'},'profile-test');
+const auth=getAuth(app);connectAuthEmulator(auth,'http://127.0.0.1:9099',{disableWarnings:true});
+try {
+  const uid='+917000000001';
+  await signInWithCustomToken(auth,await trusted.auth().createCustomToken(uid));
+  await trusted.auth().createUser({uid:'separate-email-account',email:'existing-account@example.test'});
+  await sendSignInLinkToEmail(auth,'existing-account@example.test',{url:'http://localhost/profile?linkAccountEmail=1',handleCodeInApp:true});
+  const conflicts=await (await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${projectId}/oobCodes`)).json();
+  const conflictCode=conflicts.oobCodes.find(c=>c.email==='existing-account@example.test');
+  await assert.rejects(linkWithCredential(auth.currentUser,EmailAuthProvider.credentialWithLink('existing-account@example.test',conflictCode.oobLink)));
+  assert.equal(auth.currentUser.uid,uid,'Email conflicts must not switch or merge accounts');
+  await sendSignInLinkToEmail(auth,'profile-test@example.test',{url:'http://localhost/profile?linkAccountEmail=1',handleCodeInApp:true});
+  assert.equal(auth.currentUser.email,null,'Unverified input must not become sign-in email');
+  const response=await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${projectId}/oobCodes`);
+  const {oobCodes}=await response.json();
+  const code=oobCodes.find(c=>c.requestType==='EMAIL_SIGNIN' && c.email==='profile-test@example.test');assert.ok(code,'Verification email must be sent');
+  await linkWithCredential(auth.currentUser,EmailAuthProvider.credentialWithLink('profile-test@example.test',code.oobLink));await reload(auth.currentUser);
+  assert.equal(auth.currentUser.uid,uid);assert.equal(auth.currentUser.emailVerified,true);
+  await updatePassword(auth.currentUser,'Example-Long-Password-2026!');
+  await signOut(auth);await signInWithEmailAndPassword(auth,'profile-test@example.test','Example-Long-Password-2026!');
+  assert.equal(auth.currentUser.uid,uid,'Email/password must preserve the original phone account UID');
+  await verifyBeforeUpdateEmail(auth.currentUser,'profile-updated@example.test',{url:'http://localhost/profile'});
+  const later=await (await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${projectId}/oobCodes`)).json();
+  const change=later.oobCodes.find(c=>c.requestType==='VERIFY_AND_CHANGE_EMAIL');assert.ok(change);
+  await applyActionCode(auth,change.oobCode);await reload(auth.currentUser);assert.equal(auth.currentUser.uid,uid);
+  await updatePassword(auth.currentUser,'Changed-Long-Password-2026!');await signOut(auth);
+  await assert.rejects(signInWithEmailAndPassword(auth,'profile-test@example.test','Example-Long-Password-2026!'));
+  await signInWithEmailAndPassword(auth,'profile-updated@example.test','Changed-Long-Password-2026!');assert.equal(auth.currentUser.uid,uid);
+  console.log('Passed phone UID preservation, verified email, password creation/change and password sign-in checks.');
+} finally {await deleteApp(app);await trusted.delete();}

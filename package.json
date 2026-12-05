@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:security": "firebase emulators:exec --only firestore,storage --project demo-recell-admin \"node scripts/test-admin-rules.mjs\""
+    "test:security": "firebase emulators:exec --only firestore,storage --project demo-recell-admin \"node scripts/test-admin-rules.mjs\"",
+    "test:account": "firebase emulators:exec --only auth,firestore,storage --project demo-recell-admin \"node scripts/test-account-settings.mjs && node scripts/test-admin-rules.mjs\""
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

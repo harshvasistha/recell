@@ -110,6 +110,9 @@ export function syncUrlWithRoute(
 ) {
   if (typeof window === 'undefined') return;
   
+  // Preserve an account-linking credential until the authenticated profile consumes it.
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('linkAccountEmail') === '1' && params.get('mode') === 'signIn') return;
   let targetUrl = buildRouteUrl(tab, searchQuery, legalTab, productId);
   // Keep the signed-in payment verification reference across SPA navigation.
   // The reference is only an identifier; the server still verifies payment.
